@@ -4,23 +4,74 @@
 
 <!-- アカウント ID・メールアドレス・トークン・パスワード・画面の URL は書かないでください。`aws sts get-caller-identity` の `Arn` にはメールアドレスが含まれるので貼りません。plan は、problem.md の STEP 3 の手順 5 のコマンド（`terraform show -no-color day7.tfplan | sed ...`）の結果から貼ります。終わらなかった STEP は、空欄のままでかまいません。 -->
 
-- STEP 3 の plan の最後の行：
+- STEP 3 の plan の最後の行：Plan: 36 to add, 0 to change, 0 to destroy.
 - STEP 3 の plan のうち、`aws_lambda_function.chat` のブロック（`# aws_lambda_function.chat will be created` の行から、対応する `}` まで）：
 
 ```text
++ resource "aws_lambda_function" "chat" {
+      + architectures                  = (known after apply)
+      + arn                            = (known after apply)
+      + code_sha256                    = (known after apply)
+      + filename                       = "./.build/chat_lambda.zip"
+      + function_name                  = "simplechat-chat"
+      + handler                        = "index.lambda_handler"
+      + id                             = (known after apply)
+      + invoke_arn                     = (known after apply)
+      + last_modified                  = (known after apply)
+      + memory_size                    = 128
+      + package_type                   = "Zip"
+      + publish                        = false
+      + qualified_arn                  = (known after apply)
+      + qualified_invoke_arn           = (known after apply)
+      + region                         = "us-east-1"
+      + reserved_concurrent_executions = -1
+      + response_streaming_invoke_arn  = (known after apply)
+      + role                           = (known after apply)
+      + runtime                        = "python3.14"
+      + signing_job_arn                = (known after apply)
+      + signing_profile_version_arn    = (known after apply)
+      + skip_destroy                   = false
+      + source_code_hash               = "97za2F2JQ5p2DkQFhVZZKgsRebHPG5rElraaqnXIPoM="
+      + source_code_size               = (known after apply)
+      + tags_all                       = {
+          + "Environment" = "Dev"
+          + "ManagedBy"   = "Terraform"
+          + "Project"     = "simplechat"
+        }
+      + timeout                        = 30
+      + version                        = (known after apply)
 
+      + environment {
+          + variables = {
+              + "MODEL_ID"                = "us.amazon.nova-lite-v1:0"
+              + "SHARED_BEDROCK_ROLE_ARN" = "arn:aws:iam::<ACCOUNT_ID>:role/simplechat-shared-bedrock"
+            }
+        }
+
+      + ephemeral_storage (known after apply)
+
+      + logging_config (known after apply)
+
+      + tracing_config (known after apply)
+    }
 ```
 
-- STEP 4 の apply の最後の行：
-- STEP 4 の `cloudfront_distribution_id`：
+- STEP 4 の apply の最後の行：Apply complete! Resources: 36 added, 0 changed, 0 destroyed.
+- STEP 4 の `cloudfront_distribution_id`：E2H8AXG4KTTO5D
 - STEP 5 のログイン前の API の結果（`curl` の 1 行目）：
-- STEP 5 の Lambda のログ（STEP 5 の手順 7 のコマンドで表示された行）：
+- STEP 5 の Lambda のログ（STEP 5 の手順 7 のコマンドで表示された行）：HTTP/2 401 
 
 ```text
-
+2026-12-02T07:45:49.258000+00:00 2026/12/02/[$LATEST]d095a254e3e04699a23cbfbb94d0feab Using model: us.amazon.nova-lite-v1:0
+2026-12-02T07:45:50.428000+00:00 2026/12/02/[$LATEST]d095a254e3e04699a23cbfbb94d0feab Bedrock response: {"output": {"message": {"content": [{"text": "こんにちは！今日はいかがですか？質問があれば、知りたい情報があれば、何でも聞いてください。特定のトピックについて話したい、問題を相談したい、あるいは単に暇つぶしに話したいなど、何でも結構です。お手伝いができれば幸いです。また、日本語でのやり取りも全く問題ありません。何でもお気軽にお尋ねくださいね。"}], "role": "assistant"}}, "stopReason": "end_turn", "usage": {"inputTokens": 67, "outputTokens": 91, "totalTokens": 158, "cacheReadInputTokenCount": 0, "cacheWriteInputTokenCount": 0}}
+2026-12-02T07:45:50.430000+00:00 2026/12/02/[$LATEST]d095a254e3e04699a23cbfbb94d0feab REPORT RequestId: 1bcae95b-8244-4047-8cdd-c55308b632e8    Duration: 1171.68 ms    Billed Duration: 1172 ms        Memory Size: 128 MB     Max Memory Used: 92 MB
 ```
 
 - 気づき・疑問：
+terraformファイルを記述することでクラウドの基盤を自動で容易に作成できることを実感した。
+GCPやAWSといったクラウドインフラはGUIやCloudのコマンドなどを自分で実行して環境構築する以外の方法が存在することが衝撃であった。このようにクラウドインフラの構築をファイルになることでCodexやClaudeCodeといったプログラミング支援型AIソフトで編集が可能になると実感した。
+
+
 
 ## 宿題
 
