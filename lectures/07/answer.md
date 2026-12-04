@@ -339,7 +339,17 @@ Changes to Outputs:
 2026-12-04T01:17:11.582000+00:00 2026/12/04/[$LATEST]9dd0e6123bf94ff1b431716fa0f6f7c6 REPORT RequestId: a83e18ad-155a-4922-947a-51ba5e0ef243        Duration: 4252.09 msBilled Duration: 4253 ms        Memory Size: 128 MB     Max Memory Used: 92 MB
 ```
 
-- 元に戻した結果（発展2 に進む場合。plan の最後の行と、ログの `Using model:`）：発展1 までで完了（発展2 には未着手のため対象外）。
+- 元に戻した結果（発展2 に進む場合。plan の最後の行と、ログの `Using model:`）：
+  - `git restore --source=bed04d5 simplechat/lambda/index.py simplechat/terraform/lambda.tf` でコードを戻し、`terraform.tfvars` の `model_id` を `"us.amazon.nova-lite-v1:0"` に戻して plan・apply を実行した。
+  - plan の最後の行：`Plan: 0 to add, 1 to change, 1 to destroy.`（`aws_iam_role_policy.chat_lambda_secrets` の削除 1 件、`aws_lambda_function.chat` の更新 1 件：`source_code_hash` が元の値へ戻り、`GEMINI_API_KEY_SECRET_ARN` 削除・`MODEL_ID` 復元）
+  - apply の最後の行：`Apply complete! Resources: 0 added, 1 changed, 1 destroyed.`
+  - 画面から質問して Bedrock からの回答が返ること、Lambda ログの `Using model:` が `us.amazon.nova-lite-v1:0` に戻ったことを確認した。
+
+```text
+2026-12-04T01:30:19.614000+00:00 2026/12/04/[$LATEST]9ae7d027f52e47e09354323906a9e04c Using model: us.amazon.nova-lite-v1:0
+2026-12-04T01:30:23.197000+00:00 2026/12/04/[$LATEST]9ae7d027f52e47e09354323906a9e04c Bedrock response: {"output": {"message": {"content": [{"text": "素晴らしいですね、晴れた日には外出やアクティビティを楽しむのに最適な天気です。...（中略）..."}], "role": "assistant"}}, "stopReason": "end_turn", "usage": {"inputTokens": 11, "outputTokens": 116, "totalTokens": 127, "cacheReadInputTokenCount": 0, "cacheWriteInputTokenCount": 0}}
+2026-12-04T01:30:23.215000+00:00 2026/12/04/[$LATEST]9ae7d027f52e47e09354323906a9e04c REPORT RequestId: 02558024-f4a9-47bf-b905-f1c9728735c5        Duration: 5428.88 msBilled Duration: 5797 ms        Memory Size: 128 MB     Max Memory Used: 92 MB  Init Duration: 367.56 ms
+```
 
 ### 発展2 の記録
 
@@ -363,6 +373,7 @@ Changes to Outputs:
 <!-- 宿題まで書き終え、もう AWS を使わないと決めたときに片付けて、この欄を書いて push します。
      期限を過ぎても発展を続ける場合は「後で行う」を選んで予定の時期を書き、片付けたらこの欄を書き直して push します。 -->
 
-- 片付けの状況：済 / 後で行う（予定の時期：　　）
-- `terraform destroy` の最後の行：
-- state 用のバケットの削除（`delete-state-bucket.sh` の最後の行。バケット名に含まれるアカウント ID は伏せます）：
+- 片付けの状況：済
+- `terraform destroy` の最後の行：Destroy complete! Resources: 36 destroyed.
+- state 用のバケットの削除（`delete-state-bucket.sh` の最後の行。バケット名に含まれるアカウント ID は伏せます）：バケット simplechat-tfstate-<ACCOUNT_ID>-us-east-1 を削除しました
+- 発展1 の Secrets Manager シークレットの削除：`simplechat/gemini-api-key` を `--force-delete-without-recovery` で削除済み（`DeletionDate: 2026-12-04T01:40:20.772000+00:00`）
