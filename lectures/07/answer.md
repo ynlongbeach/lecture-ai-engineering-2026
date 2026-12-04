@@ -58,8 +58,8 @@
 
 - STEP 4 の apply の最後の行：Apply complete! Resources: 36 added, 0 changed, 0 destroyed.
 - STEP 4 の `cloudfront_distribution_id`：E2H8AXG4KTTO5D
-- STEP 5 のログイン前の API の結果（`curl` の 1 行目）：
-- STEP 5 の Lambda のログ（STEP 5 の手順 7 のコマンドで表示された行）：HTTP/2 401 
+- STEP 5 のログイン前の API の結果（`curl` の 1 行目）：HTTP/2 401
+- STEP 5 の Lambda のログ（STEP 5 の手順 7 のコマンドで表示された行）：
 
 ```text
 2026-12-02T07:45:49.258000+00:00 2026/12/02/[$LATEST]d095a254e3e04699a23cbfbb94d0feab Using model: us.amazon.nova-lite-v1:0
@@ -109,13 +109,13 @@ GCPやAWSといったクラウドインフラはGUIやCloudのコマンドなど
 
     | 役割 | どのリソースにあたるか |
     | --- | --- |
-    |画面の配信（CDN）| aws_s3_object.config_js <br> aws_s3_object.frontend["assets/index-CcxwEGk7.css"] <br> aws_s3_object.frontend["assets/index-Y9S7VBKr.js"] <br>aws_s3_object.index_html  | 
-    | 画面ファイルの保存 | aws_s3_bucket.website <br> aws_s3_bucket_cors_configuration.website  <br> aws_s3_bucket_policy.website  <br> aws_s3_bucket_public_access_block.website |
-    | 利用者の認証| aws_cognito_user.allowed[0]<br>  aws_cognito_user_pool.chatbot<br> aws_cognito_user_pool_client.chatbot |
-    | API の入口| aws_lambda_permission.api_gateway |
-    | アプリの処理 | aws_lambda_function.chat |
-    | 回答の生成 | aws_iam_role.chat_lambda <br> aws_iam_role_policy.chat_lambda_bedrock  <br> aws_iam_role_policy_attachment.chat_lambda_basic |
-    | ログ | aws_cloudwatch_log_group.chat_lambda |
+    | 画面の配信（CDN） | `aws_cloudfront_distribution.website`<br>`aws_cloudfront_origin_access_control.website` |
+    | 画面ファイルの保存 | `aws_s3_bucket.website`<br>`aws_s3_bucket_cors_configuration.website`<br>`aws_s3_bucket_policy.website`<br>`aws_s3_bucket_public_access_block.website`<br>`aws_s3_object.config_js`<br>`aws_s3_object.frontend["assets/index-CcxwEGk7.css"]`<br>`aws_s3_object.frontend["assets/index-Y9S7VBKr.js"]`<br>`aws_s3_object.index_html` |
+    | 利用者の認証 | `aws_cognito_user.allowed[0]`<br>`aws_cognito_user_pool.chatbot`<br>`aws_cognito_user_pool_client.chatbot` |
+    | API の入口 | `aws_api_gateway_rest_api.chatbot`<br>`aws_api_gateway_resource.chat`<br>`aws_api_gateway_authorizer.cognito`<br>`aws_api_gateway_method.chat_post`<br>`aws_api_gateway_method.options["chat"]` / `["root"]`<br>`aws_api_gateway_integration.chat_post`<br>`aws_api_gateway_integration.options["chat"]` / `["root"]`<br>`aws_api_gateway_method_response.options["chat"]` / `["root"]`<br>`aws_api_gateway_integration_response.options["chat"]` / `["root"]`<br>`aws_api_gateway_gateway_response.cors["DEFAULT_4XX"]` / `["DEFAULT_5XX"]`<br>`aws_api_gateway_deployment.chatbot`<br>`aws_api_gateway_stage.prod`<br>`aws_lambda_permission.api_gateway` |
+    | アプリの処理 | `aws_lambda_function.chat`<br>`aws_iam_role.chat_lambda` |
+    | 回答の生成 | `aws_iam_role_policy.chat_lambda_bedrock`（Bedrock 呼び出し権限）＋ `aws_lambda_function.chat` の環境変数 `MODEL_ID` |
+    | ログ | `aws_cloudwatch_log_group.chat_lambda`<br>`aws_iam_role_policy_attachment.chat_lambda_basic`（ログ書き込み権限） |
   - 月額試算  
     
     - 生成AIの費用  
@@ -189,9 +189,60 @@ GCPやAWSといったクラウドインフラはGUIやCloudのコマンドなど
 <!-- 実装まで進んだら書きます。 -->
 
 - 変更したところと理由：
+  - `simplechat/terraform/terraform.tfvars` の `model_id` を `"us.amazon.nova-lite-v1:0"` から `"us.amazon.nova-micro-v1:0"` に変更した。
+  - 理由：同じ Amazon Nova 系列でリクエスト形式や IAM 権限を変えずに設定値 1 か所だけを変更でき、より軽量なモデル（Nova Micro）に変えた際の応答速度・トークン数・回答内容の違いを比較するため。
 - plan の差分（最後の行と、変わるリソース）：
+  - 最後の行：`Plan: 0 to add, 1 to change, 0 to destroy.`
+  - 変わるリソース：`aws_lambda_function.chat` の環境変数 `MODEL_ID` のみ `update in-place`（および出力 `model_id` の更新）。削除や置き換えはなし。
+
+```text
+  # aws_lambda_function.chat will be updated in-place
+  ~ resource "aws_lambda_function" "chat" {
+        id                             = "simplechat-chat"
+        tags                           = {}
+        # (32 unchanged attributes hidden)
+
+      ~ environment {
+          ~ variables = {
+              ~ "MODEL_ID"                = "us.amazon.nova-lite-v1:0" -> "us.amazon.nova-micro-v1:0"
+                # (1 unchanged element hidden)
+            }
+        }
+
+        # (3 unchanged blocks hidden)
+    }
+
+Plan: 0 to add, 1 to change, 0 to destroy.
+
+Changes to Outputs:
+  ~ model_id                   = "us.amazon.nova-lite-v1:0" -> "us.amazon.nova-micro-v1:0"
+```
+
 - 変更の前後の結果（同じ質問での違い）：
+  - 送った質問：「Terraformのplanとapplyの違いを初心者向けに3行で教えてください。」
+
+  | 項目 | 変更前（`us.amazon.nova-lite-v1:0`） | 変更後（`us.amazon.nova-micro-v1:0`） |
+  |---|---|---|
+  | 入力トークン数 | 19 | 19 |
+  | 出力トークン数 | 82（合計 101） | 60（合計 79） |
+  | 実行時間（Duration） | 6090.32 ms（Init: 358.64 ms） | 4150.77 ms（Init: 276.16 ms） |
+  | 回答内容 | 改行付きの 3 行で、`plan` / `apply` にバッククォートを使った丁寧な説明と一般的な使い方の補足あり | 改行なしの 3 文で、要点（「変更のプレビュー」と「変更の実行」）をより簡潔に回答 |
+
+  - 変更前（`us.amazon.nova-lite-v1:0`）の回答：
+    > Terraformの`plan`コマンドは、変更を検出し何が変更されるかを表示するだけで、実行はしません。
+    > `apply`コマンドは、`plan`で確認した変更を実行し、インフラを更新します。
+    > まず`plan`で確認し、その後`apply`で変更を適用するのが一般的な使い方です。
+  - 変更後（`us.amazon.nova-micro-v1:0`）の回答：
+    > Terraformの「plan」は、変更を反映する前に、予定された変更を表示します。一方、「apply」は、計画を実行して、実際にインフラを変更します。つまり、「plan」は変更のプレビュー、「apply」は変更を実行することです。
+
 - 戻し方と、戻した結果：
+  - 戻し方：`terraform.tfvars` は Git 管理外のため、`model_id` を手動で `"us.amazon.nova-lite-v1:0"` に書き直し、`terraform plan -out=day7.tfplan` で環境変数 `MODEL_ID` のみが元に戻ることを確認したうえで `terraform apply day7.tfplan` を実行した。
+  - 戻した結果：画面から質問を送り、Lambda ログの `Using model:` が `us.amazon.nova-lite-v1:0` に戻っていることを確認した。
+
+```text
+2026-12-04T01:04:01.452000+00:00 2026/12/04/[$LATEST]c5ce645bfef6400e920f9cb3a647efc1 Using model: us.amazon.nova-lite-v1:0
+2026-12-04T01:04:05.464000+00:00 2026/12/04/[$LATEST]c5ce645bfef6400e920f9cb3a647efc1 REPORT RequestId: 47fbd428-304f-4388-adbe-028cdec5e887        Duration: 5769.42 msBilled Duration: 6113 ms        Memory Size: 128 MB     Max Memory Used: 92 MB  Init Duration: 342.60 ms
+```
 
 ### 発展1 の記録
 
