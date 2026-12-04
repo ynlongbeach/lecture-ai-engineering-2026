@@ -77,8 +77,8 @@ GCPやAWSといったクラウドインフラはGUIやCloudのコマンドなど
 
 <!-- 基礎・実装・発展1・発展2の順に進め、できたところまで書いて提出します。 -->
 
-- どこまで進んだか：基礎 / 実装 / 発展1 / 発展2
-- やったこと：
+- どこまで進んだか：発展1
+- やったこと：基礎（動作・公開範囲・構成・月額試算の確認と記録）、実装（`terraform.tfvars` の `model_id` を `us.amazon.nova-micro-v1:0` に変更し、plan 差分確認・再デプロイ・変更前後比較・元の `nova-lite` への復元）、発展1（LLM 接続先を Amazon Bedrock から Gemini API の `gemini-3.5-flash-lite` へ変更し、AWS Secrets Manager による安全な API キー管理・Lambda コードと IAM ポリシーの更新・複数ターン会話を含む動作確認）まで完了した。
 - 基礎の記録（動作・公開範囲・構成・月額試算。実装・発展1・発展2 は下の欄に書きます）：
 
   - 動作  
@@ -169,20 +169,26 @@ GCPやAWSといったクラウドインフラはGUIやCloudのコマンドなど
         （※常時無料枠：月5GB取り込み・5GB保存を適用した場合は $0）
         ```
     - 月額合計
-    | サービス名 | 月額費用 |
-    | --- | --- |
-    | 生成AI | $40.50 |
-    | AWS Lambda | $2.09 |
-    | Amazon API Gateway | $0.07 |
-    | Amazon CloudFront | $0.57 |
-    | Amazon S3 | $0.01 |
-    | Amazon CloudWatch Logs | $0.22 |
-    |合計 | $43.46 |
+
+      | サービス名 | 月額費用 |
+      | --- | --- |
+      | 生成AI | $40.50 |
+      | AWS Lambda | $2.09 |
+      | Amazon API Gateway | $0.07 |
+      | Amazon CloudFront | $0.57 |
+      | Amazon S3 | $0.01 |
+      | Amazon CloudWatch Logs | $0.22 |
+      | 合計 | $43.46 |
 
 
 
 - AI ツールを使った箇所と、自分で確かめた範囲：
+  - AI ツールを使った箇所：基礎の構成表（`terraform state list` と `.tf` ファイルの対応付け）の整理、実装・発展1 の作業手順の作成、発展1 向けの `simplechat/terraform/lambda.tf` および `simplechat/lambda/index.py` のコード実装・ローカル単体テスト、`answer.md` の記載整理。
+  - 自分で確かめた範囲：Codespaces 上での AWS SSO ログイン・`terraform plan` / `apply` 実行と差分（アカウント ID・メールアドレスを伏せた状態、削除や置き換えの有無）の目視確認、`curl` による Gemini API 最小リクエストの疎通確認、AWS Secrets Manager への API キー登録、公開 URL（ブラウザ画面）でのチャット動作確認（変更前後の比較・複数ターン会話）、CloudWatch Logs での実行ログ確認。
 - 気づき・疑問：
+  - 実装では `terraform.tfvars` の `model_id` を 1 行変えるだけで Lambda 環境変数のみが `update in-place` になり、同じ質問でも `nova-micro` は `nova-lite` より応答が簡潔かつ約 2 秒速いことをログのトークン数・Duration から定量的に確認できた。
+  - 発展1 では、API キーをコードや Terraform 変数に書かず AWS Secrets Manager に分離し、Lambda には対象シークレット限定の `secretsmanager:GetSecretValue` 権限のみを与えることで、state や Git に秘密情報を残さず安全に外部 API と連携できる仕組みを理解できた。
+  - Gemini API の実ログを確認したところ、1 回の応答でも `parts` が複数要素に分割されて返るケースや、`maxOutputTokens: 512` に達して `finishReason: "MAX_TOKENS"` で途中切れになるケースがあり、ドキュメントだけでなく実レスポンスのログを観察することの重要性を実感した。
 
 ### 実装 の記録
 
@@ -249,11 +255,91 @@ Changes to Outputs:
 <!-- 発展1 まで進んだら書きます。API キーは書きません。 -->
 
 - 接続先と、使ったモデル：
+  - 接続先：Google Gemini API（`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent`）
+  - 使ったモデル：`gemini-3.5-flash-lite`
 - API の仕様（認証・リクエストとレスポンスの形）：
+  - 認証：HTTP ヘッダー `x-goog-api-key` に API キーを指定（`Content-Type: application/json`）。
+  - リクエスト：`POST` の JSON ボディに `contents`（`role` は `"user"` / `"model"`、`parts: [{"text": ...}]`）と `generationConfig`（`maxOutputTokens`・`temperature`・`topP`）を指定。画面との `conversationHistory` は `"assistant"` のまま維持し、Gemini API へ送信するときだけ `"model"` に変換した。
+  - レスポンス：回答本文は `candidates[0].content.parts[*].text`、終了理由は `candidates[0].finishReason`、トークン数は `usageMetadata`（`promptTokenCount`・`candidatesTokenCount`・`totalTokenCount`）に返る。
+  - Lambda からの呼び出しは追加パッケージ不要な Python 標準ライブラリ `urllib.request`（タイムアウト 25 秒）で実装した。
 - API キーの渡し方：
+  - コード・Git・Terraform state に API キーを平文で残さないため、Terraform を通さず AWS CLI で AWS Secrets Manager に `simplechat/gemini-api-key` として保存した（`aws secretsmanager create-secret --name simplechat/gemini-api-key --secret-string "$GEMINI_API_KEY"`）。
+  - `simplechat/terraform/lambda.tf` に `data "aws_secretsmanager_secret" "gemini_api_key"` を追加して ARN のみを参照し、Lambda 実行ロールにそのシークレットのみを対象とした `secretsmanager:GetSecretValue` 権限（`aws_iam_role_policy.chat_lambda_secrets`）を付与し、環境変数 `GEMINI_API_KEY_SECRET_ARN` で ARN を渡した。
+  - `simplechat/lambda/index.py` では `boto3.client("secretsmanager").get_secret_value(SecretId=...)` で初回のみ読み出してグローバル変数にキャッシュし、API キーをログ出力しないようにした。
 - 観測した失敗と、その原因・修正の根拠：
+  - 事前に `curl` で最小 1 リクエストの疎通確認を行い、IAM 権限・リクエスト形式・シークレット参照を揃えてデプロイしたため、400/401/403/404/429 やタイムアウト等の HTTP エラーは発生せずに動作した。
+  - 一方で、画面からの動作確認（2 回目の質問：浦島太郎のあらすじ）のログから次の 2 点を観測した：
+    1. **回答の途中切れ（`finishReason: "MAX_TOKENS"`）**：`generationConfig.maxOutputTokens` を Bedrock 時と同じ `512` にしていたため、`candidatesTokenCount: 514` で上限に達し、「途方に暮れた太郎は、約束を破って」の途中で回答が切れた。長文の解説を最後まで出力するには `maxOutputTokens` を増やす必要があることが分かった。
+    2. **`parts` 配列の複数分割**：`candidates[0].content.parts` が `[{"text": "**浦"}, {"text": "島太郎（うらしまたろう）**は..."}]` のように複数要素に分かれて返る挙動を観測した。`parts[0]["text"]` だけを取得する実装だと先頭 3 文字しか返らない不具合になるが、全パートの `text` を結合する実装にしていたため正常に回答を表示できた。
 - 動作の結果（Lambda のログなど）：
-- 元に戻した結果（発展2 に進む場合。plan の最後の行と、ログの `Using model:`）：
+  - 事前の `curl` 疎通確認（`gemini-3.5-flash-lite`）：`promptTokenCount: 9`、`candidatesTokenCount: 37`、`finishReason: "STOP"` で正常応答を確認。
+  - Terraform plan の差分：`Plan: 1 to add, 1 to change, 0 to destroy.`（`aws_iam_role_policy.chat_lambda_secrets` の作成 1 件、`aws_lambda_function.chat` の `source_code_hash`・環境変数更新 1 件、削除なし）。
+
+```text
+  # aws_iam_role_policy.chat_lambda_secrets will be created
+  + resource "aws_iam_role_policy" "chat_lambda_secrets" {
+      + id          = (known after apply)
+      + name        = "secretsmanager-read-gemini-api-key"
+      + name_prefix = (known after apply)
+      + policy      = jsonencode(
+            {
+              + Statement = [
+                  + {
+                      + Action   = "secretsmanager:GetSecretValue"
+                      + Effect   = "Allow"
+                      + Resource = "arn:aws:secretsmanager:us-east-1:<ACCOUNT_ID>:secret:simplechat/gemini-api-key-YIhEeL"
+                    },
+                ]
+              + Version   = "2012-10-17"
+            }
+        )
+      + role        = "simplechat-chat-lambda-role"
+    }
+
+  # aws_lambda_function.chat will be updated in-place
+  ~ resource "aws_lambda_function" "chat" {
+        id                             = "simplechat-chat"
+      ~ last_modified                  = "2026-12-04T01:03:30.000+0000" -> (known after apply)
+      ~ source_code_hash               = "97za2F2JQ5p2DkQFhVZZKgsRebHPG5rElraaqnXIPoM=" -> "7W0sEg9YuN1AVBNSn/3fv+ru3JiWtNUw63uc80zDlOY="
+        tags                           = {}
+        # (30 unchanged attributes hidden)
+
+      ~ environment {
+          ~ variables = {
+              + "GEMINI_API_KEY_SECRET_ARN" = "arn:aws:secretsmanager:us-east-1:<ACCOUNT_ID>:secret:simplechat/gemini-api-key-YIhEeL"
+              ~ "MODEL_ID"                  = "us.amazon.nova-lite-v1:0" -> "gemini-3.5-flash-lite"
+                # (1 unchanged element hidden)
+            }
+        }
+
+        # (3 unchanged blocks hidden)
+    }
+
+Plan: 1 to add, 1 to change, 0 to destroy.
+
+Changes to Outputs:
+  ~ model_id                   = "us.amazon.nova-lite-v1:0" -> "gemini-3.5-flash-lite"
+```
+
+  - 画面からの動作確認（Lambda ログ）：
+    - 1 回目（実装と同じ Terraform の質問）：`Loaded Gemini API key from Secrets Manager` が 1 度だけ出力され、`promptTokenCount: 18`、`candidatesTokenCount: 76`、`Duration: 7184.63 ms`（Init: `346.37 ms`）で回答を確認。
+    - 2 回目（浦島太郎の質問）：Secrets Manager の読み込みログが出ずキャッシュが効いていること、`parts` が 2 要素に分かれたこと、`candidatesTokenCount: 514`・`finishReason: "MAX_TOKENS"` で上限に達したことを確認（`Duration: 8529.47 ms`）。
+    - 3 回目（2 回目の会話履歴を引き継いだ質問）：`promptTokenCount: 529` に増加し、`assistant` → `model` 変換した会話履歴を踏まえて自然に回答できたことを確認（`Duration: 4252.09 ms`）。
+
+```text
+2026-12-04T01:15:31.486000+00:00 2026/12/04/[$LATEST]9dd0e6123bf94ff1b431716fa0f6f7c6 Using model: gemini-3.5-flash-lite
+2026-12-04T01:15:33.706000+00:00 2026/12/04/[$LATEST]9dd0e6123bf94ff1b431716fa0f6f7c6 Loaded Gemini API key from Secrets Manager
+2026-12-04T01:15:38.664000+00:00 2026/12/04/[$LATEST]9dd0e6123bf94ff1b431716fa0f6f7c6 Gemini response: {"candidates": [{"content": {"parts": [{"text": "* **plan**: 変更内容の「予行練習（シミュレーション）」をし、何が変わるか確認するコマンド\n* **apply**: 実際にクラウド上のリソースを作成・変更・削除する「本番実行」のコマンド\n* **違い**: planは確認だけで、applyは実際に反映する（通常、planで確認してからapplyを実行する）"}], "role": "model"}, "finishReason": "STOP", "index": 0}], "usageMetadata": {"promptTokenCount": 18, "candidatesTokenCount": 76, "totalTokenCount": 94, "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 18}], "serviceTier": "standard"}, "modelVersion": "gemini-3.5-flash-lite", "responseId": "NhQSa6-BBpGh5NoPxNaL0Qs"}
+2026-12-04T01:15:38.670000+00:00 2026/12/04/[$LATEST]9dd0e6123bf94ff1b431716fa0f6f7c6 REPORT RequestId: 57cb89e9-5744-4ee3-8a7c-f40f95fd9378        Duration: 7184.63 msBilled Duration: 7531 ms        Memory Size: 128 MB     Max Memory Used: 92 MB  Init Duration: 346.37 ms
+2026-12-04T01:16:46.168000+00:00 2026/12/04/[$LATEST]9dd0e6123bf94ff1b431716fa0f6f7c6 Using model: gemini-3.5-flash-lite
+2026-12-04T01:16:54.684000+00:00 2026/12/04/[$LATEST]9dd0e6123bf94ff1b431716fa0f6f7c6 Gemini response: {"candidates": [{"content": {"parts": [{"text": "**浦"}, {"text": "島太郎（うらしまたろう）**は、...（中略）...途方に暮れた太郎は、約束を破って"}], "role": "model"}, "finishReason": "MAX_TOKENS", "index": 0}], "usageMetadata": {"promptTokenCount": 6, "candidatesTokenCount": 514, "totalTokenCount": 520, "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 6}], "serviceTier": "standard"}, "modelVersion": "gemini-3.5-flash-lite", "responseId": "fhQSa-m7EpbdytMP0IaF8QQ"}
+2026-12-04T01:16:54.687000+00:00 2026/12/04/[$LATEST]9dd0e6123bf94ff1b431716fa0f6f7c6 REPORT RequestId: f95d99b6-db4e-4e99-93ad-93050423bb27        Duration: 8529.47 msBilled Duration: 8530 ms        Memory Size: 128 MB     Max Memory Used: 92 MB
+2026-12-04T01:17:07.330000+00:00 2026/12/04/[$LATEST]9dd0e6123bf94ff1b431716fa0f6f7c6 Using model: gemini-3.5-flash-lite
+2026-12-04T01:17:11.579000+00:00 2026/12/04/[$LATEST]9dd0e6123bf94ff1b431716fa0f6f7c6 Gemini response: {"candidates": [{"content": {"parts": [{"text": "本当にそうですよね。「善人なのに、なんでこんな目に…」...（中略）..."}], "role": "model"}, "finishReason": "STOP", "index": 0}], "usageMetadata": {"promptTokenCount": 529, "candidatesTokenCount": 266, "totalTokenCount": 795, "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 529}], "serviceTier": "standard"}, "modelVersion": "gemini-3.5-flash-lite", "responseId": "kxQSa_iIHKes5NoPwOmXgQE"}
+2026-12-04T01:17:11.582000+00:00 2026/12/04/[$LATEST]9dd0e6123bf94ff1b431716fa0f6f7c6 REPORT RequestId: a83e18ad-155a-4922-947a-51ba5e0ef243        Duration: 4252.09 msBilled Duration: 4253 ms        Memory Size: 128 MB     Max Memory Used: 92 MB
+```
+
+- 元に戻した結果（発展2 に進む場合。plan の最後の行と、ログの `Using model:`）：発展1 までで完了（発展2 には未着手のため対象外）。
 
 ### 発展2 の記録
 
